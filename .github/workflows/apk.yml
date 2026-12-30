@@ -52,7 +52,7 @@ jobs:
           java -version
 
       - name: Install Macroquad Android packager
-        run: cargo +1.95.0 install --git https://github.com/hoklims/cargo-quad-apk --locked --force
+        run: cargo +1.95.0 install cargo-quad-apk --git https://github.com/hoklims/cargo-quad-apk --locked --force
 
       - name: Check Rust project
         run: cargo check --release
