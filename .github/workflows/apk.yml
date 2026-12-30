@@ -1,38 +1,86 @@
-name: Build Android APK
+name: Build Flame Client APK
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NDK_VERSION: "28.2.13676358"
+  ANDROID_API: "35"
+
 jobs:
   build:
+    name: Compile and validate Android APK
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-
-      - name: Configure Android SDK
+      - name: Install matching Rust toolchain and Android targets
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-30" "platforms;android-35" "ndk;27.0.12077973"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          rustc --version
+          cargo --version
 
-      - name: Install cargo-apk
-        run: cargo install cargo-apk --locked
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-      - name: Build APK
-        run: cargo apk build --release
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358"
 
-      - name: Upload APK
+      - name: Configure Android build environment
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          test -d "$ANDROID_SDK_ROOT/platforms/android-$ANDROID_API"
+          test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          test -x "$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          java -version
+
+      - name: Install Macroquad Android packager
+        run: cargo +1.95.0 install --git https://github.com/hoklims/cargo-quad-apk --locked --force
+
+      - name: Check Rust project
+        run: cargo check --release
+
+      - name: Build release APK
+        run: cargo quad-apk build --release
+
+      - name: Verify APK exists, is signed, and contains Android libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find target/android-artifacts/release/apk -maxdepth 1 -type f -name '*.apk' ! -name '*_unaligned.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::APK output not found"
+            find target/android-artifacts -maxdepth 5 -type f -print || true
+            exit 1
+          fi
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          ls -lh "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
+          unzip -Z1 "$APK" | grep -Eq '^lib/armeabi-v7a/[^/]+\.so$'
+          echo "APK signature and both ARM architectures verified."
+
+      - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
           name: FlameClient-APK
-          path: target/android-artifacts/release/apk/*.apk
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
+          retention-days: 14
