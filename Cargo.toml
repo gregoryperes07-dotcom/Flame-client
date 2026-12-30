@@ -11,6 +11,9 @@ fontdue = "=0.9.3"
 opt-level = 3
 
 [package.metadata.android]
+android_version = 35
+target_sdk_version = 35
+min_sdk_version = 26
 package_name = "com.flameclient.app"
 label = "Flame Client"
 build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
