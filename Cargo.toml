@@ -1,0 +1,19 @@
+[package]
+name = "flameclient"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+macroquad = "0.4"
+
+[profile.dev]
+opt-level = 3
+
+[package.metadata.android]
+package_name = "com.flameclient.app"
+label = "Flame Client"
+build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+
+[package.metadata.android.activity_attributes]
+"android:screenOrientation" = "sensorLandscape"
+"android:exported" = "true"
